@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pan-Tilt HAT Controller</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #1a1a2e;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        h1 {
+            font-size: 1.6rem;
+            margin-bottom: 20px;
+            color: #00d4ff;
+        }
+        .status {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+        }
+        .status span { color: #00d4ff; font-weight: bold; }
+
+        /* --- Joystick Area --- */
+        .joystick-container {
+            position: relative;
+            width: 280px;
+            height: 280px;
+            background: radial-gradient(circle, #16213e 0%, #0f0f23 100%);
+            border: 2px solid #00d4ff44;
+            border-radius: 50%;
+            margin-bottom: 25px;
+            touch-action: none;
+            cursor: crosshair;
+        }
+        .joystick-crosshair-h, .joystick-crosshair-v {
+            position: absolute;
+            background: #00d4ff22;
+        }
+        .joystick-crosshair-h { width: 100%; height: 1px; top: 50%; }
+        .joystick-crosshair-v { height: 100%; width: 1px; left: 50%; }
+        .joystick-knob {
+            position: absolute;
+            width: 28px;
+            height: 28px;
+            background: radial-gradient(circle, #00d4ff, #0077b6);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            top: 50%;
+            left: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 15px #00d4ff88;
+            transition: top 0.05s, left 0.05s;
+        }
+
+        /* --- D-Pad Buttons --- */
+        .dpad {
+            display: grid;
+            grid-template-areas:
+                ".  up  ."
+                "left center right"
+                ".  down .";
+            gap: 6px;
+            margin-bottom: 25px;
+        }
+        .dpad button {
+            width: 60px;
+            height: 60px;
+            border: none;
+            border-radius: 10px;
+            background: #16213e;
+            color: #00d4ff;
+            font-size: 1.5rem;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .dpad button:hover { background: #1a3a5c; }
+        .dpad button:active { background: #00d4ff; color: #1a1a2e; }
+        .btn-up    { grid-area: up; }
+        .btn-down  { grid-area: down; }
+        .btn-left  { grid-area: left; }
+        .btn-right { grid-area: right; }
+        .btn-center { grid-area: center; font-size: 0.8rem !important; }
+
+        /* --- Action Buttons --- */
+        .actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        .actions button {
+            padding: 10px 22px;
+            border: 1px solid #00d4ff44;
+            border-radius: 8px;
+            background: #16213e;
+            color: #e0e0e0;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .actions button:hover { background: #1a3a5c; border-color: #00d4ff; }
+
+        /* --- Sliders --- */
+        .sliders {
+            width: 100%;
+            max-width: 400px;
+        }
+        .slider-group {
+            margin-bottom: 15px;
+        }
+        .slider-group label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            font-size: 0.9rem;
+        }
+        input[type="range"] {
+            width: 100%;
+            accent-color: #00d4ff;
+        }
+
+        /* --- Step size --- */
+        .step-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            font-size: 0.9rem;
+        }
+        .step-control input {
+            width: 60px;
+            text-align: center;
+            background: #16213e;
+            border: 1px solid #00d4ff44;
+            color: #e0e0e0;
+            border-radius: 4px;
+            padding: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>&#x1F3AF; Pan-Tilt HAT Controller</h1>
+
+    <div class="status">
+        <div>Pan: <span id="panVal">0</span>°</div>
+        <div>Tilt: <span id="tiltVal">0</span>°</div>
+    </div>
+
+    <!-- Virtual Joystick -->
+    <div class="joystick-container" id="joystick">
+        <div class="joystick-crosshair-h"></div>
+        <div class="joystick-crosshair-v"></div>
+        <div class="joystick-knob" id="knob"></div>
+    </div>
+
+    <!-- D-Pad -->
+    <div class="dpad">
+        <button class="btn-up" onclick="step('up')">&#x25B2;</button>
+        <button class="btn-left" onclick="step('left')">&#x25C0;</button>
+        <button class="btn-center" onclick="center()">CTR</button>
+        <button class="btn-right" onclick="step('right')">&#x25B6;</button>
+        <button class="btn-down" onclick="step('down')">&#x25BC;</button>
+    </div>
+
+    <!-- Step size -->
+    <div class="step-control">
+        <label>Step size:</label>
+        <input type="number" id="stepSize" value="5" min="1" max="45">
+        <span>°</span>
+    </div>
+
+    <!-- Sliders -->
+    <div class="sliders">
+        <div class="slider-group">
+            <label><span>Pan</span><span id="panSliderVal">0°</span></label>
+            <input type="range" id="panSlider" min="-90" max="90" value="0">
+        </div>
+        <div class="slider-group">
+            <label><span>Tilt</span><span id="tiltSliderVal">0°</span></label>
+            <input type="range" id="tiltSlider" min="-90" max="90" value="0">
+        </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="actions">
+        <button onclick="center()">Center</button>
+        <button onclick="sweep('pan')">Sweep Pan</button>
+        <button onclick="sweep('tilt')">Sweep Tilt</button>
+    </div>
+
+    <script>
+        const panVal = document.getElementById('panVal');
+        const tiltVal = document.getElementById('tiltVal');
+        const panSlider = document.getElementById('panSlider');
+        const tiltSlider = document.getElementById('tiltSlider');
+        const panSliderVal = document.getElementById('panSliderVal');
+        const tiltSliderVal = document.getElementById('tiltSliderVal');
+        const joystick = document.getElementById('joystick');
+        const knob = document.getElementById('knob');
+
+        function updateUI(pan, tilt) {
+            panVal.textContent = pan;
+            tiltVal.textContent = tilt;
+            panSlider.value = pan;
+            tiltSlider.value = tilt;
+            panSliderVal.textContent = pan + '°';
+            tiltSliderVal.textContent = tilt + '°';
+            // Update knob position
+            const pct_x = (pan + 90) / 180;
+            const pct_y = 1 - (tilt + 90) / 180;  // invert Y
+            knob.style.left = (pct_x * 100) + '%';
+            knob.style.top = (pct_y * 100) + '%';
+        }
+
+        async function api(endpoint, body = {}) {
+            const res = await fetch('/api/' + endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            updateUI(data.pan, data.tilt);
+        }
+
+        function step(direction) {
+            const s = document.getElementById('stepSize').value;
+            api('step', { direction, step: s });
+        }
+        function center() { api('center'); }
+        function sweep(axis) { api('sweep/' + axis); }
+
+        // Sliders
+        panSlider.addEventListener('input', () => {
+            panSliderVal.textContent = panSlider.value + '°';
+            api('move', { pan: panSlider.value, tilt: tiltSlider.value });
+        });
+        tiltSlider.addEventListener('input', () => {
+            tiltSliderVal.textContent = tiltSlider.value + '°';
+            api('move', { pan: panSlider.value, tilt: tiltSlider.value });
+        });
+
+        // Joystick drag
+        let dragging = false;
+        function joystickMove(e) {
+            const rect = joystick.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            let x = (clientX - rect.left) / rect.width;   // 0..1
+            let y = (clientY - rect.top) / rect.height;    // 0..1
+            x = Math.max(0, Math.min(1, x));
+            y = Math.max(0, Math.min(1, y));
+            const pan = Math.round(x * 180 - 90);
+            const tilt = Math.round((1 - y) * 180 - 90);  // invert Y
+            api('move', { pan, tilt });
+        }
+        joystick.addEventListener('mousedown', () => dragging = true);
+        joystick.addEventListener('touchstart', () => dragging = true);
+        document.addEventListener('mouseup', () => dragging = false);
+        document.addEventListener('touchend', () => dragging = false);
+        joystick.addEventListener('mousemove', e => { if (dragging) joystickMove(e); });
+        joystick.addEventListener('touchmove', e => { if (dragging) { e.preventDefault(); joystickMove(e); } });
+        joystick.addEventListener('click', joystickMove);
+
+        // Keyboard support
+        document.addEventListener('keydown', e => {
+            const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+                          w: 'up', s: 'down', a: 'left', d: 'right' };
+            if (map[e.key]) { e.preventDefault(); step(map[e.key]); }
+            if (e.key === 'c') center();
+        });
+
+        // Initial state
+        fetch('/api/status').then(r => r.json()).then(d => updateUI(d.pan, d.tilt));
+    </script>
+</body>
+</html>
