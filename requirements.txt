@@ -1,3 +1,4 @@
 pantilthat
 smbus2
 flask
+opencv-python-headless
