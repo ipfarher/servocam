@@ -54,7 +54,7 @@ class PanTiltController:
         angle = self._clamp(angle, self.PAN_MIN, self.PAN_MAX)
         self._pan = angle
         if not self._simulation:
-            pantilthat.pan(angle)
+            pantilthat.pan(-angle)
         else:
             print(f"[SIM] Pan -> {angle}°")
         return angle
@@ -64,7 +64,7 @@ class PanTiltController:
         angle = self._clamp(angle, self.TILT_MIN, self.TILT_MAX)
         self._tilt = angle
         if not self._simulation:
-            pantilthat.tilt(angle)
+            pantilthat.tilt(-angle)
         else:
             print(f"[SIM] Tilt -> {angle}°")
         return angle
