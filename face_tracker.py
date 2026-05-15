@@ -31,15 +31,25 @@ FRAME_W = 640
 FRAME_H = 480
 DETECT_SCALE = 0.5          # Scale factor for faster detection
 
-# PID-like proportional gains (simple P-controller is usually enough)
-PAN_KP = 0.12
-TILT_KP = 0.10
+# PD-controller gains
+PAN_KP = 0.06
+TILT_KP = 0.05
+PAN_KD = 0.03
+TILT_KD = 0.025
 
 # Dead-zone: ignore offsets smaller than this fraction of frame size
-DEAD_ZONE = 0.05
+DEAD_ZONE = 0.10
 
-# Maximum degrees the servo can move per frame (limits jitter)
-MAX_STEP = 3
+# Maximum degrees the servo can move per update (limits jitter)
+MAX_STEP = 2
+
+# Exponential moving average factor for face-position smoothing (0‥1)
+# Lower = smoother but laggier; higher = more responsive but noisier
+EMA_ALPHA = 0.30
+
+# How many frames to skip between servo updates.
+# Gives the camera time to see the result of the last move.
+SERVO_UPDATE_INTERVAL = 2
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +74,17 @@ class FaceTracker:
 
         self.pan_kp = pan_kp
         self.tilt_kp = tilt_kp
+
+        # Derivative state
+        self._prev_err_x = 0.0
+        self._prev_err_y = 0.0
+
+        # Smoothed face position (normalised coords, None until first detection)
+        self._smooth_fx = None
+        self._smooth_fy = None
+
+        # Frame counter for throttling servo updates
+        self._frame_count = 0
 
         # Latest frame (shared with web streamer)
         self._lock = threading.Lock()
@@ -115,10 +136,22 @@ class FaceTracker:
                     fx, fy = x + w // 2, y + h // 2
 
                     # Normalised error (-1 … +1) relative to frame centre
-                    err_x = (fx - center_x) / center_x
-                    err_y = (fy - center_y) / center_y
+                    raw_ex = (fx - center_x) / center_x
+                    raw_ey = (fy - center_y) / center_y
 
-                    self._update_servos(err_x, err_y)
+                    # Smooth with exponential moving average
+                    if self._smooth_fx is None:
+                        self._smooth_fx = raw_ex
+                        self._smooth_fy = raw_ey
+                    else:
+                        self._smooth_fx += EMA_ALPHA * (raw_ex - self._smooth_fx)
+                        self._smooth_fy += EMA_ALPHA * (raw_ey - self._smooth_fy)
+
+                    # Only move servos every N frames to let camera catch up
+                    self._frame_count += 1
+                    if self._frame_count >= SERVO_UPDATE_INTERVAL:
+                        self._frame_count = 0
+                        self._update_servos(self._smooth_fx, self._smooth_fy)
 
                     # Draw rectangle + crosshair on display frame
                     cv2.rectangle(display, (x, y), (x + w, y + h),
@@ -168,17 +201,23 @@ class FaceTracker:
                  int(w * inv), int(h * inv)) for (x, y, w, h) in rects]
 
     # ------------------------------------------------------------------
-    # Servo update (simple P-controller with dead-zone)
+    # Servo update (PD-controller with dead-zone and EMA smoothing)
     # ------------------------------------------------------------------
     def _update_servos(self, err_x: float, err_y: float):
-        """Adjust pan/tilt by a proportional amount based on face offset."""
+        """Adjust pan/tilt using a PD-controller based on face offset."""
+        # Derivative (rate of change of error)
+        d_err_x = err_x - self._prev_err_x
+        d_err_y = err_y - self._prev_err_y
+        self._prev_err_x = err_x
+        self._prev_err_y = err_y
+
         if abs(err_x) > DEAD_ZONE:
-            delta_pan = err_x * self.pan_kp * 90  # map to degrees
+            delta_pan = (err_x * self.pan_kp + d_err_x * PAN_KD) * 90
             delta_pan = max(-MAX_STEP, min(MAX_STEP, delta_pan))
             self.ctrl.set_pan(self.ctrl.pan + int(round(delta_pan)))
 
         if abs(err_y) > DEAD_ZONE:
-            delta_tilt = -err_y * self.tilt_kp * 90
+            delta_tilt = -(err_y * self.tilt_kp + d_err_y * TILT_KD) * 90
             delta_tilt = max(-MAX_STEP, min(MAX_STEP, delta_tilt))
             self.ctrl.set_tilt(self.ctrl.tilt + int(round(delta_tilt)))
 
